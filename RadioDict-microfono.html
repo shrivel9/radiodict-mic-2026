@@ -1,0 +1,49 @@
+<!doctype html><html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Microfono RadioDict</title>
+<style>body{font:16px/1.6 system-ui;background:#102e42;color:white;padding:22px;max-width:620px;margin:6vh auto}button,select,a{font:inherit;background:#a5edde;color:#102e42;border:0;border-radius:9px;padding:10px;margin:6px;max-width:95%}button:disabled{opacity:.5}audio{display:block;margin:16px 0}</style>
+<h2>RadioDict · Microfono</h2><p>Premi Rileva, scegli il microfono e registra una frase di prova senza dati personali. Premi Termina e riascolta la registrazione.</p>
+<select id="device"><option value="">Microfono di sistema</option></select><button id="detect">Rileva</button>
+<div><button id="record">Registra</button><button id="pause" disabled>Pausa</button></div>
+<p>Livello audio <meter min="0" max="1" value="0" style="width:60%" id="level"></meter></p><audio controls></audio><button id="send" disabled>Invia a RadioDict</button><a hidden>Scarica</a><p id="status"></p>
+<script>
+const $=id=>document.getElementById(id)
+let spec={},rec,blob,ext,ctx,timer
+function explain(e){
+ const hints={NotAllowedError:'Accesso negato. Verifica le autorizzazioni di Chrome e la privacy del microfono in Windows.',NotFoundError:'Nessun ingresso audio trovato. Controlla il collegamento del microfono.',NotReadableError:'Dispositivo non disponibile. Chiudi altre app che usano il microfono.',OverconstrainedError:'Microfono non disponibile. Premi nuovamente Rileva.',TypeError:'Apri il file scaricato direttamente in Chrome o Edge.'}
+ $('status').textContent=e.name+' — '+(hints[e.name]||e.message)
+}
+
+try{spec=JSON.parse(decodeURIComponent(location.hash.slice(1)))}catch{}
+const allowed=/^https:\/\/[a-z0-9-]+\.googleusercontent\.com$/.test(spec.origin)&&window.opener&&spec.nonce
+$('send').hidden=!allowed; $('detect').onclick=async()=>{
+ try{let s=await navigator.mediaDevices.getUserMedia({audio:true});s.getTracks().forEach(t=>t.stop())
+ $('device').replaceChildren(new Option('Microfono di sistema',''))
+ for(let d of await navigator.mediaDevices.enumerateDevices())if(d.kind==='audioinput')$('device').add(new Option(d.label,d.deviceId));$('status').textContent='Seleziona un ingresso dal menu e premi Registra.'
+ }catch(e){explain(e)}
+}
+$('record').onclick=async()=>{
+ if(rec){clearInterval(timer);ctx?.close();$('level').value=0;rec.stop();rec.stream.getTracks().forEach(t=>t.stop());rec=null;return}
+ let stream
+ try{
+ $('record').disabled=true
+ const id=$('device').value
+ stream=await navigator.mediaDevices.getUserMedia({audio:id?{deviceId:{exact:id}}:true})
+ const chunks=[],r=new MediaRecorder(stream)
+ r.ondataavailable=e=>chunks.push(e.data)
+ r.onstop=()=>{
+ blob=new Blob(chunks,{type:r.mimeType});ext=r.mimeType.includes('mp4')?'mp4':r.mimeType.includes('ogg')?'ogg':'webm'
+ const a=document.querySelector('a');a.hidden=false;a.href=URL.createObjectURL(blob);a.download='audio.'+ext
+ document.querySelector('audio').src=a.href;$('record').textContent='Registra';$('pause').disabled=true;$('send').disabled=!allowed
+ $('status').textContent=allowed?'Conferma di essere partito dal tuo progetto.':'Premi Scarica. In RadioDict scegli Apri audio e seleziona il file scaricato.'
+ }
+ r.start();rec=r;
+ try{
+ ctx=new AudioContext();ctx.resume();let a=ctx.createAnalyser();ctx.createMediaStreamSource(stream).connect(a)
+ const values=new Uint8Array(a.fftSize)
+ timer=setInterval(()=>{a.getByteTimeDomainData(values);$('level').value=Math.min(1,Math.max(...values.map(x=>Math.abs(x-128)))/65)},90)
+ }catch{}
+ $('send').disabled=true;$('pause').disabled=false;$('pause').textContent='Pausa';$('record').textContent='Termina';$('status').textContent='Registrazione in corso'
+ }catch(e){stream?.getTracks().forEach(t=>t.stop());explain(e)}finally{$('record').disabled=false}
+}
+$('pause').onclick=()=>{if(rec.state==='recording'){rec.pause();$('pause').textContent='Riprendi'}else{rec.resume();$('pause').textContent='Pausa'}}
+$('send').onclick=()=>{if(allowed&&confirm('Inviare l’audio al tuo progetto RadioDict?'))window.opener.postMessage({nonce:spec.nonce,blob,ext},spec.origin)}
+</script></html>
